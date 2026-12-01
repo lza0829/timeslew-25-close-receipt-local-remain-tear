@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / 前端
+node_modules/
+dist/
+
+# 运行期数据与库
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# 临时
+*.log
