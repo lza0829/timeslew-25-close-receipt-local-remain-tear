@@ -3,7 +3,6 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from app.db import db
 from app.services.common import now_iso, row_to_dict
-from app.services import close_facade
 
 router = APIRouter(tags=["拧表轨"])
 
@@ -60,17 +59,9 @@ def _panel_slew_impl(ticket_id: int, body: SlewTick):
 
 @router.post("/拧表/{ticket_id}")
 def run_slew(ticket_id: int, body: SlewTick):
-    out = _panel_slew_impl(ticket_id, body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return close_facade.after_action(_sc, out)
+    return _panel_slew_impl(ticket_id, body)
 
 @router.get("/拧表")
 def list_slews():
-    out = _panel_slews_list_impl()
-    with db() as _sc:
-        return close_facade.overlay_overview(out, _sc)
+    return _panel_slews_list_impl()
 

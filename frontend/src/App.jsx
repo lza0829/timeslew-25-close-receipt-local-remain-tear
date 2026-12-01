@@ -1,5 +1,4 @@
 import React from "react";
-import { usePanel_cr25 as _panel_cr25 } from "./usePanel_cr25"
 import { NavLink, Route, Routes } from "react-router-dom";
 import Devices from "./pages/Devices";
 import Sources from "./pages/Sources";
@@ -23,7 +22,6 @@ const links = [
   ["/rules", "钟规"],
 ];
 
-const _keep_cr25 = (x) => _panel_cr25(x)
 export default function App() {
   return (
     <div className="shell">

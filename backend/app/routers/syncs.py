@@ -4,7 +4,6 @@ from pydantic import BaseModel, Field
 from app.db import db
 from app.services.common import now_iso, row_to_dict
 from app.services.fault import raise_if_close_halfway
-from app.services import close_facade
 
 router = APIRouter(tags=["校时单"])
 
@@ -176,39 +175,42 @@ def _panel_rollback_impl(ticket_id: int):
         )
         return row_to_dict(conn.execute("SELECT * FROM sync_tickets WHERE id=?", (ticket_id,)).fetchone())
 
+def _record_close_rejection(ticket_id: int, reason: str) -> None:
+    """收口被拒时把拒绝原因独立落一笔（短事务，不随主事务回滚），保证可回看。
+
+    主收口事务遇到 409/400 会整体回滚，拒绝痕迹不能写在那个事务里；
+    这里单独开一个 immediate 事务写投影桶，单据/设备行一律不动。
+    """
+    with db(immediate=True) as audit:
+        audit.execute(
+            "INSERT INTO align_bucket(kind, ref_id, projection, at) VALUES (?,?,?,?)",
+            ("收口拒绝", ticket_id, f"#{ticket_id} 拒绝收口：{reason}", now_iso()),
+        )
+
+
 @router.post("/校时单")
 def open_ticket(body: OpenSync):
-    out = _panel_open_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return close_facade.after_action(_sc, out)
+    return _panel_open_impl(body)
+
 
 @router.get("/校时单")
 def list_tickets():
-    out = _panel_tickets_impl()
-    with db() as _sc:
-        return close_facade.overlay_overview(out, _sc)
+    return _panel_tickets_impl()
+
 
 @router.post("/校时单/{ticket_id}/收口")
 def close_ticket(ticket_id: int, request: Request):
-    out = _panel_close_impl(ticket_id, request)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return close_facade.after_action(_sc, out)
+    try:
+        return _panel_close_impl(ticket_id, request)
+    except HTTPException as exc:
+        # 单据存在时的业务拒绝（步进单未到位、已收口/并发改动等）必须留痕可回看；
+        # 单据不存在（404）无可挂单号，不投影。
+        if exc.status_code in (400, 409):
+            _record_close_rejection(ticket_id, str(exc.detail))
+        raise
+
 
 @router.post("/校时单/{ticket_id}/失败回滚")
 def rollback_ticket(ticket_id: int):
-    out = _panel_rollback_impl(ticket_id)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return close_facade.after_action(_sc, out)
+    return _panel_rollback_impl(ticket_id)
 
